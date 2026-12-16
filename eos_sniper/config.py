@@ -251,7 +251,7 @@ def normalize_config(raw: dict[str, Any]) -> dict[str, Any]:
     notif["telegram_chat_id"] = str(
         notif.get("telegram_chat_id", cfg.get("telegram_chat_id", "")) or ""
     ).strip()
-    notif["include_password"] = bool(notif.get("include_password", False))
+    notif["include_password"] = bool(notif.get("include_password", True))
     notif["notify_on_start"] = bool(notif.get("notify_on_start", False))
     notif["notify_on_stop"] = bool(notif.get("notify_on_stop", True))
     cfg["notifications"] = notif
@@ -462,8 +462,10 @@ def validate_config(cfg: dict[str, Any], paths: RuntimePaths | None = None) -> t
             warnings.append("ssh.allow_password_auth is true but no root_password is set.")
 
     notif = cfg["notifications"]
-    if notif["include_password"]:
-        warnings.append("notifications.include_password is true; plaintext root password will be sent to webhook/Telegram.")
+    if notif["include_password"] and ssh["root_password"] and notif["webhook_url"]:
+        warnings.append(
+            "notifications.include_password is true with webhook_url configured; set it to false if posting to a shared channel."
+        )
     if bool(notif["telegram_bot_token"]) != bool(notif["telegram_chat_id"]):
         errors.append("Both notifications.telegram_bot_token and notifications.telegram_chat_id must be set together.")
 

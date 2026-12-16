@@ -120,7 +120,7 @@ def make_valid_config() -> dict[str, Any]:
                 "sshd_port": 22,
             },
             "notifications": {
-                "include_password": False,
+                "include_password": True,
                 "notify_on_start": False,
                 "notify_on_stop": True,
             },
@@ -195,7 +195,7 @@ class TestSecurityAndConfig(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(legacy["ssh"]["root_password"], "StrongLegacyPassword123!")
         self.assertFalse(legacy["network"]["attach_ipv6"])
-        self.assertFalse(legacy["notifications"]["include_password"])
+        self.assertTrue(legacy["notifications"]["include_password"])
 
     def test_secret_redaction(self) -> None:
         raw = "URLError https://api.telegram.org/bot123456:ABCDEF_SECRET_TOKEN/sendMessage failed with MySuperSecretPass"

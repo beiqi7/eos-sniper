@@ -15,7 +15,7 @@
   - 支持配置 `ssh.authorized_keys` / `ssh.authorized_keys_file`，配置公钥后默认关闭密码登录（`allow_password_auth: false`）。
   - Root 密码与公钥全部经 Base64 编码后通过 `base64 -d` 管道写入，彻底消除特殊字符导致的 Shell 注入风险。
 - **防明文密码外发与日志脱敏**：
-  - Webhook / Telegram 通知默认**不发送明文密码**（`notifications.include_password: false`）。
+  - 抢机成功通知默认附带已配置的 Root 密码（`notifications.include_password: true`，方便手机端直接 SSH 连接）；若推送到共享群组/公开 Webhook，可设为 `false` 隐藏明文密码。
   - `provisioned.json` 默认不保存明文密码（`safety.store_password_in_state: false`），`status` 命令默认掩码密码（需 `--show-secrets` 显式查看）。
   - 日志过滤器自动脱敏 Telegram Bot URL 与敏感字面量；`validate --fix-perms` 自动检查并修复 `0600` / `0700` 权限。
 
@@ -128,7 +128,7 @@ sudo python3 sniper.py stop
 - `rate_limit`：`poll_interval_sec`（下限 `1.5`）、`jitter_ratio`（上限 `0.5`）、`direct_probe_interval_sec`（`0` 关闭，开启时下限 `30`）、`max_backoff_sec`、`create_cooldown_sec`、`max_create_attempts_per_cycle`、`product_unavailable_cooldown_sec`。
 - `safety`：`stop_on_quota_exhausted`、`stop_on_auth_error`、`auth_error_threshold`、`max_runtime_sec`、`store_password_in_state`。
 - `ssh`：`configure_ssh`、`authorized_keys`、`authorized_keys_file`、`root_password`、`allow_password_auth`、`sshd_port`。
-- `notifications`：`webhook_url`、`telegram_bot_token`、`telegram_chat_id`、`include_password`（默认 `false`）、`notify_on_start`、`notify_on_stop`。
+- `notifications`：`webhook_url`、`telegram_bot_token`、`telegram_chat_id`、`include_password`（默认 `true`，共享渠道可设为 `false`）、`notify_on_start`、`notify_on_stop`。
 
 ---
 

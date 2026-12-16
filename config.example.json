@@ -70,7 +70,7 @@
     "webhook_url": "",
     "telegram_bot_token": "",
     "telegram_chat_id": "",
-    "include_password": false,
+    "include_password": true,
     "notify_on_start": false,
     "notify_on_stop": true
   }

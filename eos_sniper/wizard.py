@@ -329,7 +329,7 @@ def run_init_wizard(
                 "webhook_url": "",
                 "telegram_bot_token": tg_token,
                 "telegram_chat_id": tg_chat,
-                "include_password": False,
+                "include_password": True,
                 "notify_on_start": False,
                 "notify_on_stop": True,
             },

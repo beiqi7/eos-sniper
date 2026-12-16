@@ -355,10 +355,12 @@ def provision_vm(
         f"SSH: {ssh_status_label}",
         f"连接: ssh{port_flag} root@{connect_target}",
     ]
-    if notif_cfg.get("include_password") and root_password:
+    if notif_cfg.get("include_password", True) and root_password:
         lines.append(f"密码: {root_password}")
     elif root_password:
-        lines.append("密码: (已省略明文发送，见本地配置)")
+        lines.append("密码: (已通过 include_password=false 隐藏，见本地配置)")
+    elif keys:
+        lines.append("认证: 仅 SSH 公钥登录")
 
     LOG.info(
         "[eos-sniper] VM %s (%s) in %s READY! IPv4=%s IPv6=%s SSH=%s",
