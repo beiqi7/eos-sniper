@@ -1,0 +1,77 @@
+{
+  "target_count": 1,
+  "count_mode": "total",
+  "max_new_vms_per_run": 1,
+  "vm_name_prefix": "eos-vm",
+  "disk_size_mb": 100000,
+  "image_id": "YOUR_IMAGE_ID",
+  "image_name": "Debian 13",
+  "products": [
+    {
+      "name": "S8-16",
+      "id": "YOUR_PRIMARY_PRODUCT_ID",
+      "ram_gb": 16
+    },
+    {
+      "name": "S4-8",
+      "id": "YOUR_FALLBACK_PRODUCT_ID",
+      "ram_gb": 8
+    }
+  ],
+  "blocks": [
+    {
+      "name": "at-vie1-da",
+      "block_id": "YOUR_BLOCK_ID",
+      "network_id": "YOUR_NETWORK_ID",
+      "acl_id": ""
+    }
+  ],
+  "filters": {
+    "allowed_architectures": [
+      "amd64"
+    ],
+    "include_blocks": [],
+    "exclude_blocks": []
+  },
+  "bootstrap": {
+    "auto_discover_blocks": false,
+    "auto_bootstrap_network": false,
+    "acl_policy": "ssh_only"
+  },
+  "rate_limit": {
+    "poll_interval_sec": 3.0,
+    "jitter_ratio": 0.15,
+    "direct_probe_interval_sec": 0.0,
+    "max_backoff_sec": 60.0,
+    "create_cooldown_sec": 1.5,
+    "max_create_attempts_per_cycle": 3,
+    "product_unavailable_cooldown_sec": 1800.0
+  },
+  "safety": {
+    "stop_on_quota_exhausted": true,
+    "stop_on_auth_error": true,
+    "auth_error_threshold": 3,
+    "max_runtime_sec": 0,
+    "store_password_in_state": false
+  },
+  "network": {
+    "attach_ipv4": true,
+    "attach_ipv6": true
+  },
+  "ssh": {
+    "configure_ssh": true,
+    "authorized_keys": [],
+    "authorized_keys_file": "",
+    "root_password": "",
+    "allow_password_auth": false,
+    "sshd_port": 22
+  },
+  "notifications": {
+    "webhook_url": "",
+    "telegram_bot_token": "",
+    "telegram_chat_id": "",
+    "include_password": false,
+    "notify_on_start": false,
+    "notify_on_stop": true
+  }
+}

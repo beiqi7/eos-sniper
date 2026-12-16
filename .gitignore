@@ -1,0 +1,30 @@
+# Runtime configs & credentials (NEVER commit secrets)
+config.json
+config.local.json
+*.local.json
+*.secret*
+credentials.env
+.env
+.env.*
+!credentials.example.env
+
+# Runtime state, locks, logs & isolated eosctl token store
+provisioned.json
+*.json.tmp
+sniper.log
+*.log
+logs/
+eosctl-config/
+.eosctl/
+.sniper.lock
+.sniper.paused
+.sniper.state
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+.DS_Store
