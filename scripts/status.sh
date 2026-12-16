@@ -2,6 +2,9 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WORKDIR="${EOS_SNIPER_HOME:-$SCRIPT_DIR}"
 
-exec python3 "$SCRIPT_DIR/sniper.py" --workdir "$WORKDIR" status "$@"
+if [[ -n "${EOS_SNIPER_HOME:-}" ]]; then
+  exec python3 "$SCRIPT_DIR/sniper.py" --workdir "$EOS_SNIPER_HOME" status "$@"
+fi
+
+exec python3 "$SCRIPT_DIR/sniper.py" status "$@"

@@ -1,16 +1,24 @@
 # Runtime configs & credentials (NEVER commit secrets)
 config.json
+config.*.json
+!config.example.json
 config.local.json
 *.local.json
 *.secret*
 credentials.env
+*.env
 .env
 .env.*
 !credentials.example.env
+*.pem
+*.key
+id_rsa*
+id_ed25519*
 
 # Runtime state, locks, logs & isolated eosctl token store
 provisioned.json
 *.json.tmp
+*.tmp
 sniper.log
 *.log
 logs/

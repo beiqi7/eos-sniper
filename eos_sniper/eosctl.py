@@ -12,11 +12,36 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import config as _config_mod
+
 LOG = logging.getLogger("eos-sniper")
 
-REMAINING_MEM_RE = re.compile(r"remainingMemoryGib\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)", re.IGNORECASE)
-RETRY_AFTER_RE = re.compile(r"retry[-_\s]?after\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)", re.IGNORECASE)
-STATUS_CODE_RE = re.compile(r"status_code\s*[:│|]\s*([0-9]{3})", re.IGNORECASE)
+_SECRET_CHILD_ENV_FALLBACK = frozenset(
+    {
+        "EOS_SNIPER_ROOT_PASSWORD",
+        "EOS_SNIPER_SSH_PUBLIC_KEYS",
+        "EOS_SNIPER_TELEGRAM_BOT_TOKEN",
+        "EOS_SNIPER_TELEGRAM_CHAT_ID",
+        "EOS_SNIPER_WEBHOOK_URL",
+    }
+)
+
+REMAINING_MEM_RE = re.compile(
+    r"""["']?remaining(?:MemoryGib|_memory_gib)["']?\s*[:=│|]\s*["']?(-?[0-9]+(?:\.[0-9]+)?)["']?""",
+    re.IGNORECASE,
+)
+RETRY_AFTER_RE = re.compile(
+    r"""["']?retry[-_\s]?after["']?\s*[:=│|]\s*["']?([0-9]+(?:\.[0-9]+)?)["']?""",
+    re.IGNORECASE,
+)
+STATUS_CODE_RE = re.compile(
+    r"""(?:["']?status(?:_code)?["']?\s*[:=│|]\s*["']?|\bhttp(?:/[0-9.]+)?\s+)([1-5][0-9]{2})\b""",
+    re.IGNORECASE,
+)
+RATE_LIMIT_429_RE = re.compile(
+    r"""(?:\bhttp(?:/[0-9.]+)?\s+429\b|\bstatus(?:_code)?["']?\s*[:=│|]\s*["']?429\b|\b429\s+too\s+many\s+requests\b)""",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -48,6 +73,76 @@ def clean_stderr(stderr: str) -> str:
     return " | ".join(lines)
 
 
+def _parse_int_status(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if 100 <= value <= 599 else None
+    if isinstance(value, str):
+        s = value.strip()
+        if s.isdigit():
+            n = int(s)
+            return n if 100 <= n <= 599 else None
+    return None
+
+
+def _parse_float_field(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _extract_structured_error_fields(
+    data: Any,
+    max_depth: int = 5,
+) -> tuple[int | None, float | None, float | None]:
+    """Extract status_code, retry_after, and remainingMemoryGib from structured JSON error data."""
+    status_code: int | None = None
+    retry_after: float | None = None
+    rem_mem: float | None = None
+
+    def _walk(obj: Any, depth: int) -> None:
+        nonlocal status_code, retry_after, rem_mem
+        if depth > max_depth:
+            return
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                kl = str(k).strip().lower()
+                if status_code is None and kl in ("status_code", "statuscode", "http_status"):
+                    parsed_sc = _parse_int_status(v)
+                    if parsed_sc is not None:
+                        status_code = parsed_sc
+                elif status_code is None and kl == "status":
+                    parsed_sc = _parse_int_status(v)
+                    if parsed_sc is not None:
+                        status_code = parsed_sc
+                if retry_after is None and kl in ("retry_after", "retryafter", "retry-after", "retry_after_sec"):
+                    parsed_ra = _parse_float_field(v)
+                    if parsed_ra is not None and parsed_ra >= 0:
+                        retry_after = parsed_ra
+                if rem_mem is None and kl in ("remainingmemorygib", "remaining_memory_gib"):
+                    parsed_rm = _parse_float_field(v)
+                    if parsed_rm is not None:
+                        rem_mem = parsed_rm
+                if isinstance(v, (dict, list)):
+                    _walk(v, depth + 1)
+        elif isinstance(obj, list):
+            for item in obj[:20]:
+                if isinstance(item, (dict, list)):
+                    _walk(item, depth + 1)
+
+    if isinstance(data, (dict, list)):
+        _walk(data, 0)
+    return status_code, retry_after, rem_mem
+
+
 def classify_error(
     returncode: int,
     data: Any,
@@ -57,38 +152,49 @@ def classify_error(
     if returncode == 0:
         return None, None, None, None
 
-    blob = f"{stderr} {data}"
+    status_code, retry_after, rem_mem = _extract_structured_error_fields(data)
+
+    blob = f"{stderr} {data}" if data is not None else stderr
     low = blob.lower()
 
-    status_code: int | None = None
-    m_status = STATUS_CODE_RE.search(blob)
-    if m_status:
-        try:
-            status_code = int(m_status.group(1))
-        except ValueError:
-            status_code = None
+    if status_code is None:
+        m_status = STATUS_CODE_RE.search(blob)
+        if m_status:
+            try:
+                status_code = int(m_status.group(1))
+            except ValueError:
+                status_code = None
 
-    retry_after: float | None = None
-    m_retry = RETRY_AFTER_RE.search(blob)
-    if m_retry:
-        try:
-            retry_after = float(m_retry.group(1))
-        except ValueError:
-            retry_after = None
+    if retry_after is None:
+        m_retry = RETRY_AFTER_RE.search(blob)
+        if m_retry:
+            try:
+                retry_after = float(m_retry.group(1))
+            except ValueError:
+                retry_after = None
 
-    rem_mem: float | None = None
-    m_mem = REMAINING_MEM_RE.search(blob)
-    if m_mem:
-        try:
-            rem_mem = float(m_mem.group(1))
-        except ValueError:
-            rem_mem = None
+    if rem_mem is None:
+        m_mem = REMAINING_MEM_RE.search(blob)
+        if m_mem:
+            try:
+                rem_mem = float(m_mem.group(1))
+            except ValueError:
+                rem_mem = None
 
-    if status_code == 429 or "429" in low or "too many requests" in low or "rate limit" in low:
+    explicit_non_429 = status_code is not None and status_code != 429
+    if status_code == 429 or (
+        not explicit_non_429
+        and (
+            bool(RATE_LIMIT_429_RE.search(blob))
+            or "too many requests" in low
+            or "rate limit" in low
+            or "ratelimit" in low
+        )
+    ):
         return "rate_limit", status_code or 429, retry_after, rem_mem
 
     if (
-        status_code in (401, 403)
+        status_code == 401
         or "unauthorized" in low
         or "unauthenticated" in low
         or "not logged in" in low
@@ -105,12 +211,27 @@ def classify_error(
     if "productunavailable" in low or "product is no longer available" in low:
         return "product_unavailable", status_code or 422, retry_after, rem_mem
 
-    if (
-        "createnotavailable" in low
-        or "currently unavailable in this block" in low
-        or status_code == 409
-    ):
+    if "createnotavailable" in low or "currently unavailable in this block" in low:
         return "block_unavailable", status_code or 409, retry_after, rem_mem
+
+    if status_code == 409:
+        if any(
+            tok in low
+            for tok in (
+                "already exists",
+                "alreadyexists",
+                "name conflict",
+                "duplicate",
+                "already attached",
+                "in use",
+                "conflict",
+                "taken",
+            )
+        ):
+            return "conflict", 409, retry_after, rem_mem
+        if "unavailable" in low or "not available" in low or "capacity" in low:
+            return "block_unavailable", 409, retry_after, rem_mem
+        return "conflict", 409, retry_after, rem_mem
 
     if (
         "limitreached" in low
@@ -120,6 +241,9 @@ def classify_error(
         or "maximum number of" in low
     ):
         return "quota_exceeded", status_code, retry_after, rem_mem
+
+    if status_code == 403:
+        return "auth_error", 403, retry_after, rem_mem
 
     return "unknown", status_code, retry_after, rem_mem
 
@@ -141,19 +265,24 @@ class EosctlClient:
         return shutil.which(self.binary)
 
     def _build_env(self) -> dict[str, str]:
-        env = os.environ.copy()
+        filter_fn = getattr(_config_mod, "filter_child_env", None)
+        if callable(filter_fn):
+            env = filter_fn(dict(os.environ))
+        else:
+            env = {k: v for k, v in os.environ.items() if k not in _SECRET_CHILD_ENV_FALLBACK}
         env["EOS_NO_TELEMETRY"] = "1"
         env["XDG_CONFIG_HOME"] = str(self.eosctl_config_dir)
         return env
 
-    def _exec(self, args: list[str], timeout: int = 45) -> EosctlResult:
-        self.eosctl_config_dir.mkdir(parents=True, exist_ok=True)
+    def _exec(self, args: list[str], timeout: int = 45, description: str = "") -> EosctlResult:
+        os.makedirs(self.eosctl_config_dir, mode=0o700, exist_ok=True)
         try:
             os.chmod(self.eosctl_config_dir, 0o700)
-        except OSError:
-            pass
+        except OSError as exc:
+            LOG.warning("Failed to set 0700 permissions on %s: %s", self.eosctl_config_dir, exc)
 
         cmd = [self.binary] + list(args)
+        safe_label = description or " ".join(cmd[:4])
         try:
             proc = subprocess.run(
                 cmd,
@@ -164,13 +293,13 @@ class EosctlClient:
                 timeout=timeout,
             )
         except subprocess.TimeoutExpired:
-            err = f"command timed out after {timeout}s: {' '.join(cmd)}"
+            err = f"command timed out after {timeout}s: {safe_label}"
             return EosctlResult(returncode=-1, data=None, stdout="", stderr=err, error_kind="timeout")
         except FileNotFoundError:
             err = f"eosctl binary not found: {self.binary}"
             return EosctlResult(returncode=-1, data=None, stdout="", stderr=err, error_kind="not_found")
         except Exception as exc:
-            err = f"failed to invoke eosctl: {exc}"
+            err = f"failed to invoke eosctl ({safe_label}): {exc}"
             return EosctlResult(returncode=-1, data=None, stdout="", stderr=err, error_kind="exec_error")
 
         stdout = proc.stdout.strip()
@@ -206,7 +335,8 @@ class EosctlClient:
     ) -> EosctlResult:
         """All mutating API calls go through here so --dry-run can never mutate cloud state."""
         if self.dry_run:
-            LOG.info("[DRY-RUN] Skipped mutating call (%s): %s %s", description or "mutate", self.binary, " ".join(args))
+            safe_cmd = " ".join([self.binary] + list(args[:4]))
+            LOG.info("[DRY-RUN] Skipped mutating call (%s): %s", description or "mutate", safe_cmd)
             return EosctlResult(
                 returncode=0,
                 data=dry_run_data,
@@ -214,7 +344,7 @@ class EosctlClient:
                 stderr="",
                 dry_run=True,
             )
-        return self._exec(args, timeout=timeout)
+        return self._exec(args, timeout=timeout, description=description)
 
     # ---- Read-only queries ----
 
@@ -258,7 +388,13 @@ class EosctlClient:
             ["compute", "network", "create", "--block-id", block_id, "--name", name, "-o", "json"],
             timeout=60,
             description=f"create network {name}",
-            dry_run_data={"id": f"dryrun-net-{name}", "name": name, "block_id": block_id, "acl_ids": [], "status": "ready"},
+            dry_run_data={
+                "id": f"dryrun-net-{name}",
+                "name": name,
+                "block_id": block_id,
+                "acl_ids": ["dryrun-acl-1"],
+                "status": "ready",
+            },
         )
 
     def create_acl_rule(

@@ -63,7 +63,7 @@
     "authorized_keys": [],
     "authorized_keys_file": "",
     "root_password": "",
-    "allow_password_auth": false,
+    "allow_password_auth": null,
     "sshd_port": 22
   },
   "notifications": {
